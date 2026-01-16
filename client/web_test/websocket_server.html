@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>WebRTC WebSocket Demo</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1000px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        .button-group {
+            margin-bottom: 20px;
+        }
+
+        button {
+            margin: 5px;
+            padding: 10px 20px;
+            font-size: 14px;
+        }
+
+        #remoteVideo,
+        #remoteAudio {
+            width: 640px;
+            height: 480px;
+            border: 1px solid #ccc;
+            background-color: #000;
+        }
+
+        #remoteAudio {
+            height: 50px;
+        }
+
+        .section {
+            margin-bottom: 30px;
+        }
+
+        #dataChannelMessages {
+            width: 100%;
+            height: 200px;
+            overflow-y: auto;
+            border: 1px solid #ccc;
+            padding: 10px;
+            margin-bottom: 10px;
+        }
+
+        #messageInput {
+            width: 300px;
+            padding: 5px;
+        }
+
+        .status {
+            margin: 10px 0;
+            padding: 10px;
+            border-radius: 5px;
+        }
+
+        .status.connected {
+            background-color: #d4edda;
+            color: #155724;
+        }
+
+        .status.disconnected {
+            background-color: #f8d7da;
+            color: #721c24;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>WebRTC WebSocket Demo</h1>
+
+    <div class="section">
+        <h3>WebSocket Connection</h3>
+        <div>
+            <label>
+                Server IP:
+                <input type="text" id="serverIP" value="" placeholder="e.g., 192.168.1.100">
+            </label>
+            <label style="margin-left: 20px;">
+                Port:
+                <input type="number" id="serverPort" value="8083" min="1" max="65535" style="width: 80px;">
+            </label>
+            <button onclick="connectWebSocket()" style="margin-left: 20px;">Connect</button>
+            <button onclick="disconnectWebSocket()">Disconnect</button>
+        </div>
+        <div style="margin-top: 10px;">
+            <small>Leave IP empty to use local IP</small>
+        </div>
+    </div>
+
+    <div id="connectionStatus" class="status disconnected">WebSocket: Disconnected</div>
+
+    <div class="section">
+        <h3>WebRTC Connection Status</h3>
+        <div>
+            <strong>PeerConnection State:</strong> <span id="pcState">Not Created</span>
+        </div>
+        <div>
+            <strong>ICE Connection State:</strong> <span id="iceState">Not Connected</span>
+        </div>
+        <div>
+            <strong>ICE Gathering State:</strong> <span id="iceGatheringState">Not Started</span>
+        </div>
+    </div>
+
+    <div class="section">
+        <h3>ICE Configuration</h3>
+        <div>
+            <label>
+                <input type="radio" name="icePolicy" value="all" checked> Allow All (Host + Relay)
+            </label>
+        </div>
+        <div>
+            <label>
+                <input type="radio" name="icePolicy" value="relay"> Relay Only (TURN)
+            </label>
+        </div>
+        <div>
+            <label>
+                <input type="radio" name="icePolicy" value="host"> Host Only
+            </label>
+        </div>
+    </div>
+
+    <div class="section">
+        <h3>ICE Candidates</h3>
+        <div id="iceCandidates" style="max-height: 200px; overflow-y: auto; border: 1px solid #ccc; padding: 10px; background-color: #f5f5f5;">
+            <em>No ICE candidates yet</em>
+        </div>
+        <div style="margin-top: 10px;">
+            <strong>Currently Active ICE Pair:</strong>
+            <div id="activeIcePair" style="padding: 5px; background-color: #fffacd; border: 1px solid #ccc; margin-top: 5px;">
+                <em>No active connection yet</em>
+            </div>
+        </div>
+    </div>
+
+    <div class="section button-group">
+        <h3>WebRTC Controls</h3>
+        <button onclick="createPeerConnection()">Create PeerConnection</button>
+        <button onclick="addVideo()">Add Video</button>
+        <button onclick="removeVideo()">Remove Video</button>
+        <button onclick="switchCamera()">Switch Camera</button>
+        <button onclick="closePeerConnection()" style="background-color: #f44336; color: white;">Close PeerConnection</button>
+    </div>
+
+    <div class="section">
+        <h3>WebRTC Configuration</h3>
+        <label>
+            <input type="checkbox" id="useCustomConfig" onchange="toggleConfigSection()">
+            Use Custom WebRTC Configuration
+        </label>
+
+        <div id="configSection"
+            style="display: none; margin-top: 15px; padding: 15px; border: 1px solid #ddd; border-radius: 5px;">
+            <h4>Initial Bitrate Configuration</h4>
+            <label style="display: block; margin-bottom: 10px;">
+                Initial Bitrate (kbps):
+                <input type="number" id="initialBitrate" value="700" min="100" max="5000" style="width: 80px;">
+            </label>
+
+            <h4 style="margin-top: 15px;">NACK Configuration</h4>
+            <label>
+                <input type="checkbox" id="enableNACK" checked> Enable NACK
+            </label>
+
+            <h4 style="margin-top: 15px;">FEC Configuration</h4>
+            <label>
+                <input type="checkbox" id="enableFEC"> Enable FEC
+            </label>
+            <label style="margin-left: 20px;">
+                Payload Type:
+                <input type="number" id="fecPayloadType" value="49" min="0" max="127" style="width: 60px;">
+            </label>
+
+            <h4 style="margin-top: 15px;">GCC Configuration</h4>
+            <label>
+                <input type="checkbox" id="enableGCC"> Enable GCC (Congestion Control)
+            </label>
+
+            <div id="gccSettings" style="display: none; margin-left: 20px; margin-top: 10px;">
+                <label style="display: block; margin-bottom: 5px;">
+                    Min Bitrate (kbps):
+                    <input type="number" id="minBitrate" value="500" min="100" max="5000" style="width: 80px;">
+                </label>
+                <label style="display: block; margin-bottom: 5px;">
+                    Max Bitrate (kbps):
+                    <input type="number" id="maxBitrate" value="1700" min="100" max="5000" style="width: 80px;">
+                </label>
+                <label style="display: block; margin-bottom: 5px;">
+                    Encoder Bitrate Ratio:
+                    <input type="number" id="encoderBitrateRatio" value="0.8" min="0.1" max="1.0" step="0.1"
+                        style="width: 80px;">
+                </label>
+            </div>
+        </div>
+    </div>
+
+    <div class="section">
+        <h3>Media</h3>
+        <video id="remoteVideo" autoplay playsinline controls muted></video>
+        <br><br>
+        <audio id="remoteAudio" autoplay controls></audio>
+    </div>
+
+    <div class="section">
+        <h3>Data Channel</h3>
+        <div id="dataChannelMessages"></div>
+        <input type="text" id="messageInput" placeholder="输入消息..." />
+        <button onclick="sendMessage()">发送消息</button>
+        <button onclick="toggleAutoSend()">开始/停止定时发送</button>
+    </div>
+
+    <div class="section">
+        <h3>Logs</h3>
+        <div id="logs"></div>
+    </div>
+
+    <script>
+        // WebSocket connection
+        let ws = null;
+        let pc = null;
+        let remoteStream = null;
+        let dataChannel = null;
+        let autoSendInterval = null;
+        let messageCount = 0;
+        let activeVideos = 0;
+        let localCandidate = null;
+        let remoteCandidate = null;
+
+        // Initialize WebSocket connection with custom IP and port
+        function initWebSocket(customIP = null, customPort = null) {
+            const ip = customIP || window.location.hostname;
+            const port = customPort || 8083;
+            const wsUrl = `ws://${ip}:${port}`;
+
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.close();
+            }
+
+            ws = new WebSocket(wsUrl);
+
+            ws.onopen = () => {
+                console.log('WebSocket连接已建立');
+                updateConnectionStatus(true, ip, port);
+                log('WebSocket connected to ' + wsUrl);
+            };
+
+            ws.onclose = () => {
+                console.log('WebSocket连接已关闭');
+                updateConnectionStatus(false);
+                log('WebSocket disconnected');
+                // 不再自动重连，让用户手动点击连接
+            };
+
+            ws.onerror = (error) => {
+                console.error('WebSocket错误:', error);
+                log('WebSocket error: ' + error);
+            };
+
+            ws.onmessage = (event) => {
+                try {
+                    const response = JSON.parse(event.data);
+                    handleWebSocketMessage(response);
+                } catch (error) {
+                    console.error('解析WebSocket消息失败:', error);
+                }
+            };
+        }
+
+        // Toggle configuration section visibility
+        function toggleConfigSection() {
+            const useCustomConfig = document.getElementById('useCustomConfig').checked;
+            const configSection = document.getElementById('configSection');
+            configSection.style.display = useCustomConfig ? 'block' : 'none';
+        }
+
+        // Toggle GCC settings visibility
+        document.getElementById('enableGCC').addEventListener('change', function () {
+            const gccSettings = document.getElementById('gccSettings');
+            gccSettings.style.display = this.checked ? 'block' : 'none';
+        });
+
+        // Get WebRTC configuration from UI
+        function getWebRTCConfig() {
+            const useCustomConfig = document.getElementById('useCustomConfig').checked;
+
+            if (!useCustomConfig) {
+                return null; // Use server default config
+            }
+
+            const config = {
+                initial_bitrate: parseInt(document.getElementById('initialBitrate').value), // Always include, Direct in kbps
+                nack: document.getElementById('enableNACK').checked ? {
+                    enabled: true
+                } : null,
+                fec: document.getElementById('enableFEC').checked ? {
+                    enabled: true,
+                    payload_type: parseInt(document.getElementById('fecPayloadType').value)
+                } : null,
+                gcc: document.getElementById('enableGCC').checked ? {
+                    enabled: true,
+                    min_bitrate: parseInt(document.getElementById('minBitrate').value), // Already in kbps
+                    max_bitrate: parseInt(document.getElementById('maxBitrate').value), // Already in kbps
+                    encoder_bitrate_ratio: parseFloat(document.getElementById('encoderBitrateRatio').value)
+                } : null
+            };
+
+            // Remove null values (except initial_bitrate which is always included)
+            Object.keys(config).forEach(key => {
+                if (config[key] === null && key !== 'initial_bitrate') {
+                    delete config[key];
+                }
+            });
+
+            return config;
+        }
+
+        // Update connection status display
+        function updateConnectionStatus(connected, ip = null, port = null) {
+            const statusDiv = document.getElementById('connectionStatus');
+            if (connected) {
+                statusDiv.textContent = `WebSocket: Connected to ${ip}:${port}`;
+                statusDiv.className = 'status connected';
+            } else {
+                statusDiv.textContent = 'WebSocket: Disconnected';
+                statusDiv.className = 'status disconnected';
+            }
+        }
+
+        // Connect WebSocket with custom IP and port
+        function connectWebSocket() {
+            const ipInput = document.getElementById('serverIP');
+            const portInput = document.getElementById('serverPort');
+            const ip = ipInput.value.trim() || window.location.hostname;
+            const port = parseInt(portInput.value) || 8083;
+
+            initWebSocket(ip, port);
+        }
+
+        // Disconnect WebSocket
+        function disconnectWebSocket() {
+            if (ws) {
+                ws.close();
+            }
+        }
+
+        // Send message via WebSocket
+        function sendWebSocketMessage(type, message) {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                const msg = {
+                    type: type,
+                    message: message
+                };
+                ws.send(JSON.stringify(msg));
+            } else {
+                log('WebSocket not connected');
+            }
+        }
+
+        // Handle WebSocket message
+        function handleWebSocketMessage(response) {
+            if (response.type === 'answer') {
+                // response.message is now a direct SDP string
+                pc.setRemoteDescription({
+                    type: 'answer',
+                    sdp: response.message
+                })
+                    .catch(e => log('Failed to set remote description: ' + e));
+            } else if (response.type === 'switchCamera') {
+                log('Camera switched: ' + JSON.stringify(response.message));
+            } else if (response.type === 'ice-candidate') {
+                // Handle ICE candidate from server
+                const candidate = new RTCIceCandidate({
+                    candidate: response.message.candidate,
+                    sdpMid: response.message.sdpMid,
+                    sdpMLineIndex: response.message.sdpMLineIndex
+                });
+
+                if (pc) {
+                    pc.addIceCandidate(candidate)
+                        .catch(e => log('Failed to add ICE candidate: ' + e));
+                }
+            } else if (response.type === 'close-ack') {
+                // Handle close acknowledgment from server
+                log('Server confirmed PeerConnection closed: ' + response.message);
+            }
+        }
+
+        // Get ICE configuration based on user selection
+        function getIceConfiguration() {
+            const selectedPolicy = document.querySelector('input[name="icePolicy"]:checked').value;
+            const iceServers = [
+                {
+                    urls: 'stun:stun.l.google.com:19302'
+                }
+            ];
+
+            // Add TURN server if relay is needed
+            if (selectedPolicy === 'relay' || selectedPolicy === 'all') {
+                iceServers.push({
+                    urls: 'turn:1.94.209.103:3478',
+                    username: 'username1',
+                    credential: 'key1'
+                });
+            }
+
+            const config = {
+                iceServers: iceServers
+            };
+
+            // Set ICE transport policy
+            if (selectedPolicy === 'relay') {
+                config.iceTransportPolicy = 'relay';
+            } else if (selectedPolicy === 'host') {
+                // Note: There's no 'host' policy in WebRTC, so we'll use 'all'
+                // and filter candidates in onicecandidate
+            }
+
+            return config;
+        }
+
+        // Update WebRTC connection states
+        function updateConnectionStates() {
+            if (pc) {
+                document.getElementById('pcState').textContent = pc.connectionState || 'unknown';
+                document.getElementById('iceState').textContent = pc.iceConnectionState || 'unknown';
+                document.getElementById('iceGatheringState').textContent = pc.iceGatheringState || 'unknown';
+
+                // If ICE is connected, get the active candidate pair
+                if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+                    updateActiveIcePair();
+                }
+            }
+        }
+
+        // Update the active ICE pair display
+        function updateActiveIcePair() {
+            if (!pc) return;
+
+            pc.getStats().then(stats => {
+                let activePair = null;
+
+                stats.forEach(report => {
+                    // Look for selected candidate pair
+                    if (report.type === 'candidate-pair' && report.nominated) {
+                        activePair = report;
+                    }
+                });
+
+                if (activePair) {
+                    // Get local and remote candidate info
+                    const localCandidate = stats.get(activePair.localCandidateId);
+                    const remoteCandidate = stats.get(activePair.remoteCandidateId);
+
+                    if (localCandidate && remoteCandidate) {
+                        const localInfo = `${localCandidate.address || 'N/A'}:${localCandidate.port || 'N/A'} (${localCandidate.type || 'N/A'})`;
+                        const remoteInfo = `${remoteCandidate.address || 'N/A'}:${remoteCandidate.port || 'N/A'} (${remoteCandidate.type || 'N/A'})`;
+                        const protocol = localCandidate.protocol || 'N/A';
+
+                        const activeIcePairDiv = document.getElementById('activeIcePair');
+                        activeIcePairDiv.innerHTML = `
+                            <div style="margin-bottom: 5px;">
+                                <strong>Local:</strong> ${localInfo}
+                            </div>
+                            <div style="margin-bottom: 5px;">
+                                <strong>Remote:</strong> ${remoteInfo}
+                            </div>
+                            <div>
+                                <strong>Protocol:</strong> ${protocol} |
+                                <strong>RTT:</strong> ${activePair.currentRoundTripTime ? (activePair.currentRoundTripTime * 1000).toFixed(2) + ' ms' : 'N/A'}
+                            </div>
+                        `;
+
+                        // Highlight the active candidates in the list
+                        highlightActiveCandidates(localCandidate.id, remoteCandidate.id);
+                    }
+                }
+            }).catch(e => log('Failed to get ICE stats: ' + e));
+        }
+
+        // Highlight active candidates in the ICE candidates list
+        function highlightActiveCandidates(localId, remoteId) {
+            const candidatesDiv = document.getElementById('iceCandidates');
+            const candidateDivs = candidatesDiv.querySelectorAll('div');
+
+            candidateDivs.forEach(div => {
+                div.style.border = '';
+                div.style.fontWeight = '';
+            });
+
+            // Note: In a real implementation, you'd need to track candidate IDs
+            // This is a simplified version that highlights the first host/relay pair
+            const divs = Array.from(candidateDivs);
+            const hostDiv = divs.find(d => d.textContent.includes('HOST'));
+            const relayDiv = divs.find(d => d.textContent.includes('RELAY'));
+
+            if (hostDiv) {
+                hostDiv.style.border = '2px solid #4caf50';
+                hostDiv.style.fontWeight = 'bold';
+            }
+            if (relayDiv) {
+                relayDiv.style.border = '2px solid #4caf50';
+                relayDiv.style.fontWeight = 'bold';
+            }
+        }
+
+        // Close PeerConnection
+        function closePeerConnection() {
+            if (pc) {
+                log('Closing PeerConnection...');
+                pc.close();
+                pc = null;
+
+                // Clear ICE candidates
+                document.getElementById('iceCandidates').innerHTML = '<em>No ICE candidates yet</em>';
+                document.getElementById('activeIcePair').innerHTML = '<em>No active connection yet</em>';
+
+                // Clear ICE update interval
+                if (window.iceUpdateInterval) {
+                    clearInterval(window.iceUpdateInterval);
+                    window.iceUpdateInterval = null;
+                }
+
+                // Update states
+                updateConnectionStates();
+
+                // Send close message to server (will now only close PeerConnection, not WebSocket)
+                sendWebSocketMessage('close', {});
+            } else {
+                log('No PeerConnection to close');
+            }
+        }
+
+        // Create PeerConnection
+        function createPeerConnection() {
+            // Clear previous ICE candidates
+            document.getElementById('iceCandidates').innerHTML = '<em>Collecting ICE candidates...</em>';
+
+            const iceConfig = getIceConfiguration();
+            const selectedPolicy = document.querySelector('input[name="icePolicy"]:checked').value;
+            log(`Creating PeerConnection with ICE policy: ${selectedPolicy}`);
+
+            pc = new RTCPeerConnection(iceConfig);
+
+            // 启用FlexFEC支持
+            // Enable FlexFEC support
+            if (pc.getConfiguration) {
+                console.log('WebRTC PeerConnection created with FEC support');
+            }
+
+            // Set up event handlers for connection states
+            pc.onconnectionstatechange = () => {
+                log(`PeerConnection state changed: ${pc.connectionState}`);
+                updateConnectionStates();
+            };
+
+            pc.oniceconnectionstatechange = () => {
+                log(`ICE connection state changed: ${pc.iceConnectionState}`);
+                updateConnectionStates();
+
+                // If connection is established, periodically update the active pair
+                if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+                    // Update immediately
+                    updateActiveIcePair();
+
+                    // Set up periodic updates
+                    if (window.iceUpdateInterval) {
+                        clearInterval(window.iceUpdateInterval);
+                    }
+                    window.iceUpdateInterval = setInterval(updateActiveIcePair, 2000);
+                } else {
+                    // Clear interval if connection is not established
+                    if (window.iceUpdateInterval) {
+                        clearInterval(window.iceUpdateInterval);
+                        window.iceUpdateInterval = null;
+                    }
+                }
+            };
+
+            pc.onicegatheringstatechange = () => {
+                log(`ICE gathering state changed: ${pc.iceGatheringState}`);
+                updateConnectionStates();
+            };
+
+            pc.onicecandidate = (event) => {
+                if (event.candidate) {
+                    const candidate = event.candidate;
+                    const type = candidate.type;
+                    const address = candidate.address || candidate.relatedAddress || 'N/A';
+                    const port = candidate.port || 'N/A';
+                    const protocol = candidate.protocol || 'N/A';
+
+                    // Filter candidates based on policy
+                    if (selectedPolicy === 'host' && type !== 'host') {
+                        log(`Filtered out non-host candidate: ${type}`);
+                        return;
+                    }
+
+                    const candidateInfo = `[${type.toUpperCase()}] ${address}:${port} (${protocol})`;
+                    log(`ICE Candidate: ${candidateInfo}`);
+
+                    // Display candidate
+                    const candidatesDiv = document.getElementById('iceCandidates');
+                    if (candidatesDiv.querySelector('em')) {
+                        candidatesDiv.innerHTML = '';
+                    }
+                    const candidateDiv = document.createElement('div');
+                    candidateDiv.style.marginBottom = '5px';
+                    candidateDiv.style.padding = '5px';
+                    candidateDiv.style.backgroundColor = type === 'relay' ? '#e8f5e9' :
+                                                          type === 'host' ? '#e3f2fd' : '#fff3e0';
+                    candidateDiv.innerHTML = `<strong>${type.toUpperCase()}:</strong> ${address}:${port} (${protocol})`;
+                    candidatesDiv.appendChild(candidateDiv);
+
+                    // Send candidate to server via WebSocket
+                    sendWebSocketMessage('ice-candidate', {
+                        candidate: candidate.candidate,
+                        sdpMid: candidate.sdpMid,
+                        sdpMLineIndex: candidate.sdpMLineIndex
+                    });
+                } else {
+                    log('ICE gathering complete');
+                }
+            };
+
+            // Set up event handlers
+            pc.ontrack = (event) => {
+                console.log('收到轨道:', event.track.kind, event.track.id);
+                remoteStream = event.streams[0];
+
+                const remoteVideo = document.getElementById('remoteVideo');
+                const remoteAudio = document.getElementById('remoteAudio');
+
+                if (event.track.kind === 'video') {
+                    remoteVideo.srcObject = remoteStream;
+                    remoteVideo.play().catch(e => log('Video play failed: ' + e));
+                } else if (event.track.kind === 'audio') {
+                    const audioOnlyStream = new MediaStream(remoteStream.getAudioTracks());
+                    remoteAudio.srcObject = audioOnlyStream;
+                    remoteAudio.play().catch(e => log('Audio play failed: ' + e));
+                }
+            };
+
+            // Create data channel
+            dataChannel = pc.createDataChannel('data', { ordered: true });
+            setupDataChannel(dataChannel);
+
+            // Listen for data channel from remote peer
+            pc.ondatachannel = (event) => {
+                dataChannel = event.channel;
+                setupDataChannel(dataChannel);
+            };
+
+            // Create and send offer
+            pc.createOffer()
+                .then(offer => {
+                    pc.setLocalDescription(offer);
+
+                    // Get WebRTC configuration
+                    const config = getWebRTCConfig();
+
+                    // Send message with new format
+                    const message = {
+                        sdp: offer.sdp,
+                        config: config
+                    };
+
+                    log('Creating PeerConnection with config: ' + (config ? JSON.stringify(config) : 'default'));
+                    sendWebSocketMessage('createPeerConnection', message);
+                    updateConnectionStates(); // Update initial states
+                })
+                .catch(e => log('Failed to create offer: ' + e));
+        }
+
+        // Setup data channel event handlers
+        function setupDataChannel(channel) {
+            channel.onopen = () => {
+                log('Data channel opened');
+                displayMessage('系统', '数据通道已连接', 'system');
+            };
+
+            channel.onmessage = (event) => {
+                displayMessage('对方', event.data, 'received');
+            };
+
+            channel.onclose = () => {
+                log('Data channel closed');
+                displayMessage('系统', '数据通道已断开', 'system');
+            };
+
+            channel.onerror = (error) => {
+                log('Data channel error: ' + error);
+                displayMessage('系统', '数据通道错误: ' + error, 'error');
+            };
+        }
+
+        // Add video
+        function addVideo() {
+            if (!pc) {
+                log('Please create PeerConnection first');
+                return;
+            }
+
+            if (pc.getTransceivers().length <= activeVideos) {
+                pc.addTransceiver('video', { 'direction': 'recvonly' });
+                pc.addTransceiver('audio', { 'direction': 'recvonly' });
+                activeVideos++;
+            }
+
+            // 创建Offer时请求FEC支持
+            // Create offer requesting FEC support
+            pc.createOffer({
+                offerToReceiveVideo: true,
+                offerToReceiveAudio: true
+            })
+                .then(offer => {
+                    pc.setLocalDescription(offer);
+                    sendWebSocketMessage('addVideo', offer.sdp);
+                })
+                .catch(e => log('Failed to create offer for addVideo: ' + e));
+        }
+
+        // Remove video
+        function removeVideo() {
+            if (!pc) {
+                log('Please create PeerConnection first');
+                return;
+            }
+
+            pc.createOffer()
+                .then(offer => {
+                    pc.setLocalDescription(offer);
+                    sendWebSocketMessage('removeVideo', offer.sdp);
+                })
+                .catch(e => log('Failed to create offer for removeVideo: ' + e));
+        }
+
+        // Switch camera
+        function switchCamera() {
+            sendWebSocketMessage('switchCamera', {}); // 不传递 camera ID
+        }
+
+        // Display message in data channel messages
+        function displayMessage(sender, message, type) {
+            const messagesDiv = document.getElementById('dataChannelMessages');
+            const timestamp = new Date().toLocaleTimeString();
+            const messageElement = document.createElement('div');
+
+            let color = '#000';
+            if (type === 'system') {
+                color = '#666';
+            } else if (type === 'received') {
+                color = '#0066cc';
+            } else if (type === 'sent') {
+                color = '#009900';
+            } else if (type === 'error') {
+                color = '#cc0000';
+            }
+
+            messageElement.style.color = color;
+            messageElement.style.marginBottom = '5px';
+            if (type === 'system') {
+                messageElement.style.fontStyle = 'italic';
+            }
+
+            messageElement.textContent = `[${timestamp}] ${sender}: ${message}`;
+            messagesDiv.appendChild(messageElement);
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+        }
+
+        // Send message via data channel
+        function sendMessage() {
+            const input = document.getElementById('messageInput');
+            const message = input.value.trim();
+
+            if (message && dataChannel && dataChannel.readyState === 'open') {
+                dataChannel.send(message);
+                displayMessage('我', message, 'sent');
+                input.value = '';
+            } else if (!dataChannel || dataChannel.readyState !== 'open') {
+                log('Data channel not connected');
+            }
+        }
+
+        // Toggle auto send
+        function toggleAutoSend() {
+            if (autoSendInterval) {
+                clearInterval(autoSendInterval);
+                autoSendInterval = null;
+                displayMessage('系统', '已停止定时发送', 'system');
+            } else {
+                displayMessage('系统', '开始定时发送消息（每3秒）', 'system');
+                autoSendInterval = setInterval(() => {
+                    if (dataChannel && dataChannel.readyState === 'open') {
+                        messageCount++;
+                        const autoMessage = `自动消息 #${messageCount} - 时间: ${new Date().toLocaleTimeString()}`;
+                        dataChannel.send(autoMessage);
+                        displayMessage('我(自动)', autoMessage, 'sent');
+                    }
+                }, 3000);
+            }
+        }
+
+        // Log function
+        function log(message) {
+            console.log(message);
+            const logsDiv = document.getElementById('logs');
+            const logEntry = document.createElement('div');
+            logEntry.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+            logsDiv.appendChild(logEntry);
+            logsDiv.scrollTop = logsDiv.scrollHeight;
+        }
+
+        // Event listeners
+        document.getElementById('messageInput').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        });
+
+        // Initialize WebSocket when page loads
+        window.onload = () => {
+            // 页面加载时不自动连接，让用户手动点击 Connect 按钮
+            log('Page loaded. Click "Connect" to connect to WebSocket server.');
+        };
+    </script>
+</body>
+
+</html>

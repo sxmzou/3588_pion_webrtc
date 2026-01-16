@@ -1,0 +1,51 @@
+{
+  "websocket": {
+    "host": "0.0.0.0",
+    "port": 8083,
+    "path": "/"
+  },
+  "audio": {
+    "gstreamer": {
+      "command": "gst-launch-1.0 -q alsasrc device=hw:3,0 ! audio/x-raw,rate=48000,channels=2 ! queue max-size-buffers=1 leaky=1 ! opusenc bitrate=32000 frame-size=20 dtx=true inband-fec=true packet-loss-percentage=10 ! audio/x-opus ! fdsink fd=1 sync=false",
+      "sample_interval": 20
+    }
+  },
+  "camera": {
+    "default_camera": 0,
+    "gstreamer": {
+      "command": "/home/cat/m_pion/pion_webrtc/gstreamer-plugin/dynamic_bitrate/dynamic_bitrate_mpp 1000 /dev/video2 /dev/video4 640 480 30",
+      "fps": 30,
+      "initial_bitrate": 1000,
+      "_comment": "initial_bitrate 在开启gcc的情况下要和initial_bitrate里的初始码率一样"
+    }
+  },
+  "turn": {
+    "enabled": true,
+    "servers": [
+      {
+        "url": "turn:1.94.209.103:3478",
+        "username": "username1",
+        "credential": "key1"
+      }
+    ]
+  },
+  "uds": {
+    "socket_path": "/tmp/webrtc_uds.sock",
+    "buffer_size": 4096
+  },
+  "webrtc": {
+    "nack": {
+      "enabled": true
+    },
+    "fec": {
+      "enabled": false,
+      "payload_type": 49
+    },
+    "gcc": {
+      "enabled": false,
+      "min_bitrate": 700,
+      "max_bitrate": 3000,
+      "encoder_bitrate_ratio": 0.8
+    }
+  }
+}
